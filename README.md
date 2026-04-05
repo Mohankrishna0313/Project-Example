@@ -1,1 +1,1 @@
-# food_order_full_project
+# Food Order App\n\nRun:\n1. Edit MySQL credentials in server.js\n2. Run `npm install`\n3. Run `node server.js`\n4. Open http://localhost:3000/
