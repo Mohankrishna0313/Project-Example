@@ -154,13 +154,18 @@
 
     function completePayment(type) {
       let message = "";
+
       if (type === "qr") {
         message = "✅ Payment received via QR. Thank you!";
       } else if (type === "cash") {
         message = "💵 Your cash order has been confirmed!";
       }
 
-      const orderId = "#FOOD" + Math.floor(100000 + Math.random() * 900000);
+      const orderId = "FOOD" + Math.floor(100000 + Math.random() * 900000);
+
+      // 🔥 ADD THIS LINE (MOST IMPORTANT)
+      saveOrder(orderId, cart, total, type);
+
       localStorage.setItem("orderMessage", message);
       localStorage.setItem("orderId", orderId);
       localStorage.removeItem("paymentCart");
@@ -168,34 +173,36 @@
       window.location.href = "order-success.html";
     }
 
-    function payWithRazorpay() {
-      const orderId = "#FOOD" + Math.floor(100000 + Math.random() * 900000);
-      const options = {
-        key: "rzp_test_ggsaUGhpYMwvVm", // Replace with your Razorpay key
-        amount: total * 100,
-        currency: "INR",
-        name: "Foodie Order",
-        description: "Food Payment",
-        handler: function (response) {
-          localStorage.setItem("orderMessage", "✅ Payment successful via Razorpay!");
-          localStorage.setItem("orderId", orderId);
-          localStorage.removeItem("paymentCart");
-          window.location.href = "order-success.html";
-        },
-        prefill: {
-          name: "Mohan",
-          email: "mohan@example.com",
-          contact: "9000000000"
-        },
-        theme: {
-          color: "#ff5722"
-        }
-      };
+      function payWithRazorpay() {
+        fetch("https://your-backend.onrender.com/create-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: total })
+        })
+        .then(res => res.json())
+        .then(order => {
 
-      const rzp = new Razorpay(options);
-      rzp.open();
-    }
-    function saveOrder(orderId, cartItems, total, method) {
+          const options = {
+            key: "rzp_live_YOUR_KEY",
+            amount: order.amount,
+            currency: "INR",
+            order_id: order.id,
+            name: "Foodie App",
+            description: "Food Order",
+
+            handler: function (response) {
+
+              saveOrder(order.id, cart, total, "razorpay");
+
+              window.location.href = "order-success.html";
+            }
+          };
+
+          const rzp = new Razorpay(options);
+          rzp.open();
+        });
+      }
+  function saveOrder(orderId, cartItems, total, method) {
   fetch("http://localhost:3000/save-order", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

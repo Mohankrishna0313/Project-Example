@@ -1,19 +1,46 @@
 const express = require("express");
 const mysql = require("mysql2");
 const cors = require("cors");
+const http = require("http");
+const { Server } = require("socket.io");
+const path = require("path");
 
 const app = express();
 const PORT = 3000;
 
-// Middleware
+// ✅ Middleware
 app.use(cors());
 app.use(express.json());
+// ✅ Default route → login page
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "login.html"));
+});
 
-// MySQL Connection
+// ✅ Serve frontend files
+app.use(express.static(path.join(__dirname, "public")));
+
+
+
+// 🔥 Create HTTP server + Socket.IO
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: "*" }
+});
+
+// 🔌 Socket Connection
+io.on("connection", (socket) => {
+  console.log("⚡ User connected:", socket.id);
+
+  socket.on("disconnect", () => {
+    console.log("❌ User disconnected");
+  });
+});
+
+// 🗄️ MySQL Connection
 const db = mysql.createConnection({
   host: "localhost",
   user: "root",
-  password: "Mohankrishna@1", // your MySQL password
+  password: "Mohankrishna@1",
   database: "food_order"
 });
 
@@ -25,34 +52,132 @@ db.connect((err) => {
   }
 });
 
-// Save Order API
+
+// ===============================
+// ✅ SAVE ORDER
+// ===============================
 app.post("/save-order", (req, res) => {
   const { orderId, items, total, method } = req.body;
-  const customerName = "Mohan"; // Replace with dynamic input later
+  const customerName = "Mohan";
 
   if (!orderId || !items || !total || !method) {
     return res.status(400).json({ message: "❌ Missing required fields" });
   }
 
-  const sql = `
-    INSERT INTO orders (order_id, customer_name, items, total, payment_method)
-    VALUES (?, ?, ?, ?, ?)
+  const orderSql = `
+    INSERT INTO orders (order_id, customer_name, payment_method, total)
+    VALUES (?, ?, ?, ?)
   `;
 
-  db.query(
-    sql,
-    [orderId, customerName, JSON.stringify(items), total, method],
-    (err, result) => {
-      if (err) {
-        console.error("❌ DB Insert Error:", err);
-        return res.status(500).json({ message: "❌ Database error" });
-      }
-      res.json({ message: "✅ Order saved successfully", orderId });
+  db.query(orderSql, [orderId, customerName, method, total], (err) => {
+    if (err) {
+      console.error("❌ Order Insert Error:", err);
+      return res.status(500).json({ message: "❌ Order insert failed" });
     }
-  );
+
+    const itemSql = `
+      INSERT INTO order_items (order_id, item_name, price, quantity)
+      VALUES (?, ?, ?, ?)
+    `;
+
+    items.forEach(item => {
+      db.query(itemSql, [
+        orderId,
+        item.name,
+        item.price,
+        item.qty
+      ], (err) => {
+        if (err) console.error("❌ Item Insert Error:", err);
+      });
+    });
+
+    res.json({ message: "✅ Order saved successfully!", orderId });
+  });
 });
 
-// Start Server
-app.listen(PORT, () => {
+
+// ===============================
+// ✅ GET ALL ORDERS (ADMIN)
+// ===============================
+app.get("/get-orders", (req, res) => {
+  const sql = `
+    SELECT 
+      o.order_id,
+      o.customer_name,
+      o.payment_method,
+      o.total,
+      o.status,
+      o.created_at,
+      i.item_name,
+      i.quantity,
+      i.price
+    FROM orders o
+    JOIN order_items i ON o.order_id = i.order_id
+    ORDER BY o.created_at DESC
+  `;
+
+  db.query(sql, (err, results) => {
+    if (err) {
+      console.error("❌ DB Error:", err);
+      return res.status(500).json({ error: "Database error" });
+    }
+    res.json(results);
+  });
+});
+
+
+// ===============================
+// ✅ UPDATE ORDER STATUS (REAL-TIME)
+// ===============================
+app.post("/update-status", (req, res) => {
+  const { orderId, status } = req.body;
+
+  if (!orderId || !status) {
+    return res.status(400).json({ message: "Missing data" });
+  }
+
+  const sql = "UPDATE orders SET status = ? WHERE order_id = ?";
+
+  db.query(sql, [status, orderId], (err) => {
+    if (err) {
+      console.error("❌ Status Update Error:", err);
+      return res.status(500).json({ error: "Status update failed" });
+    }
+
+    // 🔥 Real-time update
+    io.emit("statusUpdated", { orderId, status });
+
+    res.json({ message: "✅ Status updated successfully" });
+  });
+});
+
+
+// ===============================
+// ✅ GET SINGLE ORDER STATUS
+// ===============================
+app.get("/order-status/:orderId", (req, res) => {
+  const { orderId } = req.params;
+
+  const sql = "SELECT order_id, status FROM orders WHERE order_id = ?";
+
+  db.query(sql, [orderId], (err, result) => {
+    if (err) {
+      console.error("❌ DB Error:", err);
+      return res.status(500).json({ error: "DB Error" });
+    }
+
+    if (result.length === 0) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    res.json(result[0]);
+  });
+});
+
+
+// ===============================
+// 🚀 START SERVER
+// ===============================
+server.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
 });
